@@ -1,0 +1,28 @@
+@echo off
+rem configure_file() cannot expand generator expressions, so the build
+rem configuration is passed as %1 and substituted for %CONFIG% at build time.
+setlocal EnableDelayedExpansion
+set "CONFIG=%~1"
+if "%CONFIG%"=="" (
+  echo ARM64X: no build configuration passed as argument 1
+  exit /b 1
+)
+
+call "@VCVARSALL@" @ARM64X_VCVARS_ARG@ >nul 2>&1
+if errorlevel 1 (
+  echo ARM64X: failed to initialize @ARM64X_VCVARS_ARG@ environment via vcvarsall
+  exit /b 1
+)
+
+"@CMAKE_COMMAND@" ^
+  -DNATIVE_OBJ_DIR="@ARM64X_NATIVE_OBJ_DIR@" ^
+  -DWORK_DIR="@ARM64X_WORK_DIR@" ^
+  -DCL="@ARM64X_CL@" ^
+  -DLINK="@ARM64X_LINK@" ^
+  -DDEF="@ARM64X_DEF@" ^
+  -DOUT_DLL="@ARM64X_OUT_DLL@" ^
+  -DOUT_PDB="@ARM64X_OUT_PDB@" ^
+  -DEC_OBJ_DIR="@ARM64X_EC_OBJ_DIR@" ^
+  -DSYSTEM_LIBS="@ARM64X_SYSTEM_LIBS@" ^
+  -P "@ARM64X_SCRIPT@"
+exit /b %errorlevel%

@@ -123,6 +123,51 @@ if(OBS_PARENT_ARCHITECTURE STREQUAL CMAKE_VS_PLATFORM_NAME)
     )
   endif()
 
+  # Native-ARM64 and emulated-x64 processes share a single 64-bit COM
+  # registration view, so the one InprocServer32 slot can point at only one
+  # architecture. Rebuild the module as an ARM64X hybrid image, which holds both
+  # an arm64 and an arm64ec slice, so that registration serves both.
+  if(CMAKE_VS_PLATFORM_NAME STREQUAL ARM64)
+    # Derive the ARM64 cross tools and vcvarsall from the configured linker.
+    cmake_path(GET CMAKE_LINKER PARENT_PATH _arm64x_bindir)
+    set(ARM64X_LINK "${CMAKE_LINKER}")
+    set(ARM64X_CL "${_arm64x_bindir}/cl.exe")
+    string(REGEX REPLACE "/VC/Tools/MSVC/.*$" "/VC/Auxiliary/Build/vcvarsall.bat" VCVARSALL "${CMAKE_LINKER}")
+
+    # configure_file() cannot expand $<CONFIG>, so the wrapper takes the real
+    # configuration as argument 1 and substitutes it for %CONFIG% at build time.
+    set(ARM64X_NATIVE_OBJ_DIR "${CMAKE_CURRENT_BINARY_DIR}/obs-virtualcam-module.dir/%CONFIG%")
+    set(ARM64X_EC_OBJ_DIR "${CMAKE_CURRENT_BINARY_DIR}/arm64ec.dir/%CONFIG%")
+    set(ARM64X_WORK_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+    set(ARM64X_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/windows/build-arm64x.cmake")
+    set(ARM64X_DEF "${CMAKE_CURRENT_SOURCE_DIR}/cmake/windows/virtualcam-module-arm64.def")
+    # Replace the module the native link just produced, PDB included, so that
+    # registration and packaging stay unchanged.
+    set(ARM64X_OUT_DLL "${CMAKE_CURRENT_BINARY_DIR}/%CONFIG%/obs-virtualcam-module-arm64.dll")
+    set(ARM64X_OUT_PDB "${CMAKE_CURRENT_BINARY_DIR}/%CONFIG%/obs-virtualcam-module-arm64.pdb")
+
+    # vcvarsall takes <host>_<target>; on an ARM64 host this is a native build.
+    if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$")
+      set(ARM64X_VCVARS_ARG arm64)
+    else()
+      set(ARM64X_VCVARS_ARG amd64_arm64)
+    endif()
+    set(ARM64X_SYSTEM_LIBS "gdiplus.lib strmiids.lib winmm.lib ${CMAKE_CXX_STANDARD_LIBRARIES}")
+
+    configure_file(cmake/windows/build-arm64x.bat.in build-arm64x.bat @ONLY)
+
+    # The VS generator runs this inside a .rule via cmd, which resolves a bare
+    # .bat first token as a relative command and fails to find it.
+    cmake_path(NATIVE_PATH CMAKE_CURRENT_BINARY_DIR _arm64x_bindir_native)
+    add_custom_command(
+      TARGET obs-virtualcam-module
+      POST_BUILD
+      COMMAND cmd /c call "${_arm64x_bindir_native}\\build-arm64x.bat" $<CONFIG>
+      COMMENT "Build ARM64X obs-virtualcam-module"
+      VERBATIM
+    )
+  endif()
+
   add_dependencies(win-dshow obs-virtualcam-module)
 endif()
 
